@@ -1,0 +1,736 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Living ASCII Portrait</title>
+<style>
+  :root {
+    --bg: #000;
+    --panel: rgba(14, 14, 16, .86);
+    --line: #26262b;
+    --text: #e8e8ea;
+    --muted: #8a8a93;
+    --accent: #f5d547;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; height: 100%; overflow: hidden;
+    background: var(--bg); color: var(--text);
+    font: 12px/1.4 ui-monospace, Consolas, "Courier New", monospace;
+  }
+  body.clean { cursor: none; }
+  #stage { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; }
+
+  /* start screen */
+  #start { position: fixed; inset: 0; display: grid; place-items: center; text-align: center; padding: 24px; }
+  #start.gone { display: none; }
+  #start h1 { font-size: clamp(28px, 5vw, 54px); margin: 0 0 6px; letter-spacing: -0.02em; font-weight: 800; }
+  #start p { color: var(--muted); margin: 0 0 22px; font-size: 14px; }
+  #start small { display: block; margin-top: 14px; color: var(--muted); }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+
+  button {
+    font: inherit; color: var(--text); background: #18181c;
+    border: 1px solid #33333a; border-radius: 8px; padding: 9px 14px; cursor: pointer;
+  }
+  button:hover { border-color: #55555f; background: #202026; }
+  button.primary { background: var(--accent); color: #111; border-color: var(--accent); font-weight: 700; }
+  button.primary:hover { filter: brightness(1.06); background: var(--accent); }
+  button.on { background: #c62828; border-color: #e53935; color: #fff; }
+
+  /* control panel */
+  #panel {
+    position: fixed; top: 12px; left: 12px; width: 264px; max-height: calc(100vh - 24px); overflow: auto;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px;
+    backdrop-filter: blur(8px); transition: opacity .25s, transform .25s;
+  }
+  #panel.hidden { opacity: 0; transform: translateX(-8px); pointer-events: none; }
+  #panel h2 {
+    margin: 0 0 8px; font-size: 11px; letter-spacing: .1em; text-transform: uppercase; color: var(--muted);
+    display: flex; justify-content: space-between; font-weight: 600;
+  }
+  .src { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; margin-bottom: 10px; }
+  .src button { padding: 6px 4px; }
+  .ctl { display: grid; grid-template-columns: 1fr auto; gap: 0 8px; margin-bottom: 5px; align-items: center; }
+  .ctl input[type=range] { grid-column: 1 / -1; width: 100%; margin: 1px 0 0; accent-color: var(--accent); }
+  .ctl output { color: var(--muted); }
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 6px 0 8px; }
+  .pair label { display: grid; gap: 3px; color: var(--muted); }
+  select, input[type=color] {
+    font: inherit; color: var(--text); background: #18181c; border: 1px solid #33333a;
+    border-radius: 6px; padding: 4px; width: 100%; height: 28px;
+  }
+  .checks { display: grid; grid-template-columns: 1fr 1fr; gap: 5px 8px; margin: 4px 0 10px; }
+  .checks label { display: flex; gap: 6px; align-items: center; cursor: pointer; }
+  .checks input { accent-color: var(--accent); margin: 0; }
+  .btns { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .btns button { padding: 7px 8px; }
+  .keys { color: var(--muted); margin-top: 8px; font-size: 11px; line-height: 1.7; }
+  kbd { border: 1px solid #3a3a42; border-bottom-width: 2px; border-radius: 4px; padding: 0 4px; font: inherit; color: var(--text); }
+
+  #toast {
+    position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%);
+    background: #1b1b20; border: 1px solid #33333a; padding: 8px 12px; border-radius: 8px;
+    opacity: 0; transition: opacity .2s; pointer-events: none; max-width: calc(100vw - 32px);
+  }
+  #toast.show { opacity: 1; }
+  #recdot {
+    position: fixed; top: 14px; right: 14px; width: 12px; height: 12px; border-radius: 50%;
+    background: #e53935; box-shadow: 0 0 12px #e53935; display: none;
+  }
+  #recdot.on { display: block; animation: blink 1s steps(2) infinite; }
+  @keyframes blink { 50% { opacity: .25; } }
+  @media (max-width: 600px) { #panel { width: calc(100vw - 24px); } }
+</style>
+</head>
+<body>
+<canvas id="stage"></canvas>
+
+<div id="start">
+  <div>
+    <h1>Living ASCII Portrait</h1>
+    <p>Turn yourself into moving text.</p>
+    <div class="row">
+      <button class="primary" data-act="webcam">Use webcam</button>
+      <button data-act="file">Choose photo / video</button>
+      <button data-act="demo">Try demo</button>
+    </div>
+    <small>or drop a file anywhere</small>
+  </div>
+</div>
+
+<aside id="panel" class="hidden" aria-label="Controls">
+  <h2><span>Source</span><span id="fps"></span></h2>
+  <div class="src">
+    <button data-act="webcam">Webcam</button>
+    <button data-act="file">File</button>
+    <button data-act="demo">Demo</button>
+  </div>
+
+  <h2><span>Look</span></h2>
+  <div class="ctl"><label for="cell">Character size</label><output id="cellOut"></output>
+    <input id="cell" type="range" min="5" max="22" step="1"></div>
+  <div class="ctl"><label for="contrast">Contrast</label><output id="contrastOut"></output>
+    <input id="contrast" type="range" min="0.5" max="3" step="0.05"></div>
+  <div class="ctl"><label for="brightness">Brightness</label><output id="brightnessOut"></output>
+    <input id="brightness" type="range" min="-0.5" max="0.5" step="0.01"></div>
+  <div class="ctl"><label for="blackPoint">Hide background</label><output id="blackPointOut"></output>
+    <input id="blackPoint" type="range" min="0" max="0.7" step="0.01"></div>
+  <div class="ctl"><label for="shimmer">Shimmer</label><output id="shimmerOut"></output>
+    <input id="shimmer" type="range" min="0" max="1" step="0.05"></div>
+
+  <div class="pair">
+    <label>Characters
+      <select id="ramp">
+        <option value="detailed">Detailed</option>
+        <option value="classic">Classic</option>
+        <option value="blocks">Blocks</option>
+        <option value="binary">Binary</option>
+      </select>
+    </label>
+    <label>Fit
+      <select id="fit">
+        <option value="cover">Fill screen</option>
+        <option value="contain">Whole image</option>
+      </select>
+    </label>
+    <label>Color <input id="tint" type="color"></label>
+    <label>Intro speed
+      <select id="introSecs">
+        <option value="1.6">Fast</option>
+        <option value="2.6">Normal</option>
+        <option value="4.2">Slow</option>
+      </select>
+    </label>
+  </div>
+
+  <div class="checks">
+    <label><input id="autoLevels" type="checkbox"> Auto levels</label>
+    <label><input id="invert" type="checkbox"> Invert</label>
+    <label><input id="mirror" type="checkbox"> Mirror</label>
+    <label><input id="mouse" type="checkbox"> Mouse push</label>
+  </div>
+
+  <div class="btns">
+    <button data-act="intro">Replay intro</button>
+    <button data-act="record" id="recBtn">Record</button>
+    <button data-act="png">Save PNG</button>
+    <button data-act="hide">Hide panel</button>
+  </div>
+  <div class="keys">
+    <kbd>Space</kbd> replay intro &nbsp; <kbd>H</kbd> hide panel<br>
+    <kbd>R</kbd> record &nbsp; <kbd>S</kbd> save PNG &nbsp; <kbd>F</kbd> fullscreen<br>
+    Click the portrait to scatter it.
+  </div>
+</aside>
+
+<input id="fileInput" type="file" accept="image/*,video/*" hidden>
+<div id="toast" role="status"></div>
+<div id="recdot" title="Recording"></div>
+
+<script>
+(() => {
+  'use strict';
+  const $ = (s) => document.querySelector(s);
+  const stage = $('#stage');
+  const gl = stage.getContext('webgl', { alpha: false, antialias: false, preserveDrawingBuffer: true });
+  if (!gl) {
+    document.body.innerHTML = '<p style="padding:24px">This page needs WebGL. Open it in Chrome or Edge.</p>';
+    return;
+  }
+  const measure = document.createElement('canvas').getContext('2d');
+  const sample = document.createElement('canvas');
+  const sctx = sample.getContext('2d', { willReadFrequently: true });
+
+  // Character ramps, from "no ink" to "most ink".
+  const RAMPS = {
+    detailed: " .'`^\",:;Il!i><~+_-?][}{1)(|\\/tfjrxnuvczXYUJCLQ0OZmwqpdbkhao*#MW&8%B@$",
+    classic: " .:-=+*#%@",
+    blocks: " ░▒▓█",
+    binary: " .10",
+  };
+
+  const S = {
+    cell: 10,
+    contrast: 1.3,
+    brightness: 0,
+    blackPoint: 0.12,
+    shimmer: 0.25,
+    ramp: 'detailed',
+    fit: 'cover',
+    tint: '#f1f1f1',
+    introSecs: 2.6,
+    autoLevels: true,
+    invert: false,
+    mirror: false,
+    mouse: true,
+  };
+
+  const FONT = (px) => `${px}px Consolas, "Courier New", ui-monospace, monospace`;
+
+  // ---------- WebGL: every character is one point sprite cut from a glyph atlas ----------
+  const VS = `
+    attribute vec2 aHome;
+    attribute float aOX;
+    attribute float aOY;
+    attribute float aGlyph;
+    uniform vec2 uRes;
+    uniform float uCell;
+    uniform float uSize;
+    varying float vGlyph;
+    void main() {
+      vGlyph = aGlyph;
+      if (aGlyph < 0.5) { gl_Position = vec4(2.0, 2.0, 0.0, 1.0); gl_PointSize = 1.0; return; }
+      vec2 p = aHome + vec2(aOX, aOY) + vec2(uCell * 0.5);
+      vec2 clip = p / uRes * 2.0 - 1.0;
+      gl_Position = vec4(clip.x, -clip.y, 0.0, 1.0);
+      gl_PointSize = uSize;
+    }`;
+  const FS = `
+    #ifdef GL_FRAGMENT_PRECISION_HIGH
+    precision highp float;
+    #else
+    precision mediump float;
+    #endif
+    uniform sampler2D uAtlas;
+    uniform vec2 uAtlasSize;
+    uniform vec2 uGlyphPx;
+    uniform float uSize;
+    uniform vec3 uTint;
+    varying float vGlyph;
+    void main() {
+      vec2 px = gl_PointCoord * uSize;
+      if (px.x >= uGlyphPx.x || px.y >= uGlyphPx.y) discard;
+      vec2 uv = (vec2(floor(vGlyph + 0.5) * uGlyphPx.x, 0.0) + px) / uAtlasSize;
+      float a = texture2D(uAtlas, uv).a;
+      if (a < 0.02) discard;
+      gl_FragColor = vec4(uTint * a, a);
+    }`;
+
+  function compile(type, src) {
+    const sh = gl.createShader(type);
+    gl.shaderSource(sh, src); gl.compileShader(sh);
+    if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(sh));
+    return sh;
+  }
+  const prog = gl.createProgram();
+  gl.attachShader(prog, compile(gl.VERTEX_SHADER, VS));
+  gl.attachShader(prog, compile(gl.FRAGMENT_SHADER, FS));
+  gl.linkProgram(prog);
+  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
+  gl.useProgram(prog);
+
+  const U = {};
+  for (const n of ['uRes', 'uCell', 'uSize', 'uAtlas', 'uAtlasSize', 'uGlyphPx', 'uTint']) U[n] = gl.getUniformLocation(prog, n);
+  const buf = { home: gl.createBuffer(), ox: gl.createBuffer(), oy: gl.createBuffer(), glyph: gl.createBuffer() };
+  function attr(name, b, size, type) {
+    const loc = gl.getAttribLocation(prog, name);
+    gl.bindBuffer(gl.ARRAY_BUFFER, b);
+    gl.enableVertexAttribArray(loc);
+    gl.vertexAttribPointer(loc, size, type, false, 0, 0);
+  }
+  attr('aHome', buf.home, 2, gl.FLOAT);
+  attr('aOX', buf.ox, 1, gl.FLOAT);
+  attr('aOY', buf.oy, 1, gl.FLOAT);
+  attr('aGlyph', buf.glyph, 1, gl.UNSIGNED_BYTE);
+
+  const tex = gl.createTexture();
+  gl.activeTexture(gl.TEXTURE0);
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  gl.uniform1i(U.uAtlas, 0);
+  gl.enable(gl.BLEND);
+  gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+  gl.clearColor(0, 0, 0, 1);
+
+  // ---------- grid + particle state ----------
+  let W = 0, H = 0, dpr = 1, cols = 0, rows = 0, cw = 0, ch = 0, N = 0, rampLen = 1;
+  let homeX, homeY, ox, oy, vx, vy, delay, glyph, lum;
+  let lo = 0, hi = 1, wasMoving = true;
+
+  let source = null;
+  let introPending = false;
+  let introStart = -1e9;
+  const mouse = { x: -1e4, y: -1e4, active: false };
+
+  function layout() {
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    W = window.innerWidth; H = window.innerHeight;
+    stage.width = Math.round(W * dpr); stage.height = Math.round(H * dpr);
+    gl.viewport(0, 0, stage.width, stage.height);
+
+    measure.font = FONT(S.cell);
+    ch = S.cell;
+    cw = measure.measureText('M').width;
+    cols = Math.ceil(W / cw); rows = Math.ceil(H / ch);
+    N = cols * rows;
+
+    homeX = new Float32Array(N); homeY = new Float32Array(N);
+    ox = new Float32Array(N); oy = new Float32Array(N);
+    vx = new Float32Array(N); vy = new Float32Array(N);
+    delay = new Float32Array(N);
+    glyph = new Uint8Array(N); lum = new Float32Array(N);
+    const home = new Float32Array(N * 2);
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const i = r * cols + c;
+        homeX[i] = c * cw; homeY[i] = r * ch;
+        home[i * 2] = homeX[i]; home[i * 2 + 1] = homeY[i];
+      }
+    }
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf.home); gl.bufferData(gl.ARRAY_BUFFER, home, gl.STATIC_DRAW);
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf.ox); gl.bufferData(gl.ARRAY_BUFFER, ox, gl.DYNAMIC_DRAW);
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf.oy); gl.bufferData(gl.ARRAY_BUFFER, oy, gl.DYNAMIC_DRAW);
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf.glyph); gl.bufferData(gl.ARRAY_BUFFER, glyph, gl.DYNAMIC_DRAW);
+    gl.uniform2f(U.uRes, W, H);
+    gl.uniform1f(U.uCell, ch);
+
+    sample.width = cols; sample.height = rows;
+    buildAtlas();
+    if (source) introPending = true;
+  }
+
+  // Draw each character once into a texture strip.
+  function buildAtlas() {
+    const chars = Array.from(RAMPS[S.ramp]);
+    rampLen = chars.length;
+    const gw = Math.ceil(cw * dpr), gh = Math.ceil(ch * dpr);
+    const c = document.createElement('canvas');
+    c.width = gw * chars.length; c.height = gh;
+    const a = c.getContext('2d');
+    a.scale(dpr, dpr);
+    a.font = FONT(S.cell); a.textBaseline = 'middle'; a.fillStyle = '#fff';
+    chars.forEach((chr, i) => a.fillText(chr, (i * gw) / dpr, ch / 2));
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, c);
+    gl.uniform2f(U.uAtlasSize, c.width, c.height);
+    gl.uniform2f(U.uGlyphPx, gw, gh);
+    gl.uniform1f(U.uSize, gh);
+  }
+
+  function setTint() {
+    const h = S.tint.replace('#', '');
+    gl.uniform3f(U.uTint, parseInt(h.slice(0, 2), 16) / 255, parseInt(h.slice(2, 4), 16) / 255, parseInt(h.slice(4, 6), 16) / 255);
+  }
+
+  // ---------- sampling: source -> brightness per cell -> character ----------
+  function sampleSource(t) {
+    const el = source.el;
+    if ((source.kind === 'video' || source.kind === 'webcam') && el.readyState < 2) return false;
+    const sw = source.w(), sh = source.h();
+    if (!sw || !sh) return false;
+
+    const scale = S.fit === 'cover' ? Math.max(W / sw, H / sh) : Math.min(W / sw, H / sh);
+    const dw = sw * scale, dh = sh * scale, dx = (W - dw) / 2, dy = (H - dh) / 2;
+
+    sctx.setTransform(1, 0, 0, 1, 0, 0);
+    sctx.fillStyle = '#000'; sctx.fillRect(0, 0, cols, rows);
+    sctx.imageSmoothingEnabled = true; sctx.imageSmoothingQuality = 'high';
+    if (S.mirror) { sctx.translate(cols, 0); sctx.scale(-1, 1); }
+    sctx.drawImage(el, dx / cw, dy / ch, dw / cw, dh / ch);
+    sctx.setTransform(1, 0, 0, 1, 0, 0);
+
+    const d = sctx.getImageData(0, 0, cols, rows).data;
+    const hist = new Uint32Array(64);
+    for (let i = 0, p = 0; i < N; i++, p += 4) {
+      const L = (0.2126 * d[p] + 0.7152 * d[p + 1] + 0.0722 * d[p + 2]) / 255;
+      lum[i] = L; hist[(L * 63) | 0]++;
+    }
+
+    let tLo = 0, tHi = 1;
+    if (S.autoLevels) {
+      let acc = 0, gotLo = false;
+      const pLo = N * 0.02, pHi = N * 0.985;
+      for (let b = 0; b < 64; b++) {
+        acc += hist[b];
+        if (!gotLo && acc >= pLo) { tLo = b / 63; gotLo = true; }
+        if (acc >= pHi) { tHi = (b + 1) / 63; break; }
+      }
+    }
+    lo += (tLo - lo) * 0.15; hi += (tHi - hi) * 0.15;
+    const range = Math.max(0.05, hi - lo);
+
+    const n = rampLen - 1;
+    const bp = S.blackPoint, bpScale = 1 / (1 - bp);
+    const amp = S.shimmer * 0.09;
+    for (let i = 0; i < N; i++) {
+      let v = (lum[i] - lo) / range;
+      v = (v - 0.5) * S.contrast + 0.5 + S.brightness;
+      if (S.invert) v = 1 - v;
+      v = (v - bp) * bpScale;
+      if (v > 0.02 && amp > 0) v += Math.sin(i * 12.9898 + t * 3.1 + Math.sin(i * 0.37 + t)) * amp;
+      glyph[i] = v <= 0 ? 0 : v >= 1 ? n : Math.round(v * n);
+    }
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf.glyph);
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, glyph);
+    return true;
+  }
+
+  // ---------- intro: scatter everything, then pull it home top-to-bottom ----------
+  function replayIntro() {
+    introStart = performance.now();
+    const R = Math.max(W, H) * 0.8;
+    for (let i = 0; i < N; i++) {
+      const a = Math.random() * Math.PI * 2, r = Math.sqrt(Math.random()) * R;
+      ox[i] = W / 2 + Math.cos(a) * r - homeX[i];
+      oy[i] = H / 2 + Math.sin(a) * r * 0.7 - H * 0.15 - homeY[i];
+      vx[i] = 0; vy[i] = 0;
+      delay[i] = (homeY[i] / H) * S.introSecs * 0.6 + Math.random() * S.introSecs * 0.4;
+    }
+    wasMoving = true;
+  }
+
+  function burst(px, py) {
+    const R = 260, hw = cw / 2, hh = ch / 2;
+    for (let i = 0; i < N; i++) {
+      const dx = homeX[i] + ox[i] + hw - px, dy = homeY[i] + oy[i] + hh - py;
+      const d = Math.sqrt(dx * dx + dy * dy);
+      if (d >= R || d < 0.01) continue;
+      const f = (1 - d / R) * 22 * (0.6 + Math.random() * 0.8);
+      vx[i] += (dx / d) * f + (Math.random() - 0.5) * 2;
+      vy[i] += (dy / d) * f + (Math.random() - 0.5) * 2;
+    }
+    wasMoving = true;
+  }
+
+  // ---------- physics (springs back to each character's home cell) ----------
+  function step(now) {
+    const tI = (now - introStart) / 1000;
+    const intro = tI < S.introSecs + 2;
+    const R = 120, R2 = R * R;
+    const useMouse = S.mouse && mouse.active;
+    const mx = mouse.x, my = mouse.y, cx = W / 2, cy = H / 2, hw = cw / 2, hh = ch / 2;
+    let moving = false;
+
+    for (let i = 0; i < N; i++) {
+      let x = ox[i], y = oy[i], ux = vx[i], uy = vy[i];
+      let near = false, dx = 0, dy = 0, d2 = 0;
+      if (useMouse) {
+        dx = homeX[i] + x + hw - mx; dy = homeY[i] + y + hh - my; d2 = dx * dx + dy * dy;
+        near = d2 < R2;
+      }
+      if (x === 0 && y === 0 && ux === 0 && uy === 0 && !near) continue;
+      moving = true;
+
+      let k = 0.07;
+      if (intro) {
+        const lt = tI - delay[i];
+        if (lt < 0) {
+          // Waiting its turn: drift in a slow swirl.
+          const rx = homeX[i] + x - cx, ry = homeY[i] + y - cy;
+          ux = (ux - ry * 0.00008) * 0.985; uy = (uy + rx * 0.00008) * 0.985;
+          ox[i] = x + ux; oy[i] = y + uy; vx[i] = ux; vy[i] = uy;
+          continue;
+        }
+        k = Math.min(0.07, 0.006 + lt * 0.06);
+      }
+      if (near && d2 > 0.01) {
+        const d = Math.sqrt(d2), f = (1 - d / R) * 3.2;
+        ux += (dx / d) * f; uy += (dy / d) * f;
+      }
+      ux = (ux - x * k) * 0.84; uy = (uy - y * k) * 0.84;
+      x += ux; y += uy;
+      if (Math.abs(x) < 0.08 && Math.abs(y) < 0.08 && Math.abs(ux) < 0.08 && Math.abs(uy) < 0.08) {
+        x = 0; y = 0; ux = 0; uy = 0;
+      }
+      ox[i] = x; oy[i] = y; vx[i] = ux; vy[i] = uy;
+    }
+    return moving;
+  }
+
+  function render(moving) {
+    if (moving || wasMoving) {
+      gl.bindBuffer(gl.ARRAY_BUFFER, buf.ox); gl.bufferSubData(gl.ARRAY_BUFFER, 0, ox);
+      gl.bindBuffer(gl.ARRAY_BUFFER, buf.oy); gl.bufferSubData(gl.ARRAY_BUFFER, 0, oy);
+    }
+    wasMoving = moving;
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.drawArrays(gl.POINTS, 0, N);
+  }
+
+  // ---------- loop ----------
+  let last = performance.now(), acc = 0, frames = 0, work = 0, fpsT = last;
+  const fpsEl = $('#fps');
+  function frame(now) {
+    const t0 = performance.now();
+    const dt = Math.min(100, now - last); last = now;
+    if (source) {
+      if (source.tick) source.tick(now / 1000);
+      if (sampleSource(now / 1000) && introPending) { introPending = false; replayIntro(); }
+    }
+    acc += dt;
+    let n = 0, moving = false;
+    while (acc >= 16.6 && n < 3) { moving = step(now) || moving; acc -= 16.6; n++; }
+    if (n === 3) acc = 0;
+    if (n === 0) moving = wasMoving;
+    render(moving);
+    work += performance.now() - t0; frames++;
+    if (now - fpsT > 1000) {
+      fpsEl.textContent = `${frames} fps · ${(work / frames).toFixed(1)} ms`;
+      frames = 0; work = 0; fpsT = now;
+    }
+    requestAnimationFrame(frame);
+  }
+
+  // ---------- sources ----------
+  function stopCurrent() {
+    if (!source) return;
+    if (source.kind === 'webcam') source.el.srcObject?.getTracks().forEach((t) => t.stop());
+    if (source.kind === 'video') source.el.pause();
+    if (source.url) URL.revokeObjectURL(source.url);
+  }
+
+  function setSource(src) {
+    stopCurrent();
+    source = src;
+    glyph.fill(0);
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf.glyph); gl.bufferSubData(gl.ARRAY_BUFFER, 0, glyph);
+    introPending = true;
+    $('#start').classList.add('gone');
+    showPanel(true);
+  }
+
+  async function startWebcam() {
+    if (!navigator.mediaDevices?.getUserMedia) {
+      toast('Webcam needs the page opened from http://localhost (e.g. VS Code Live Server).');
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: 'user' }, audio: false,
+      });
+      const v = document.createElement('video');
+      v.srcObject = stream; v.muted = true; v.playsInline = true;
+      await v.play();
+      setChecked('mirror', true);
+      setSource({ el: v, kind: 'webcam', w: () => v.videoWidth, h: () => v.videoHeight });
+    } catch (e) {
+      toast(`Camera blocked (${e.name}). Allow it, or use a video file instead.`);
+    }
+  }
+
+  function loadFile(file) {
+    if (!file) return;
+    const url = URL.createObjectURL(file);
+    if (file.type.startsWith('video/')) {
+      const v = document.createElement('video');
+      v.src = url; v.loop = true; v.muted = true; v.playsInline = true;
+      v.play().catch(() => toast('Click the page to start the video.'));
+      setChecked('mirror', false);
+      setSource({ el: v, kind: 'video', url, w: () => v.videoWidth, h: () => v.videoHeight });
+    } else if (file.type.startsWith('image/')) {
+      const img = new Image();
+      img.onload = () => {
+        setChecked('mirror', false);
+        setSource({ el: img, kind: 'image', url, w: () => img.naturalWidth, h: () => img.naturalHeight });
+      };
+      img.onerror = () => toast('Could not read that image.');
+      img.src = url;
+    } else {
+      toast('Pick an image or a video file.');
+    }
+  }
+
+  // Demo: a lit sphere with an orbiting moon, so you can try it without a photo.
+  function makeDemo() {
+    const c = document.createElement('canvas');
+    c.width = 900; c.height = 900;
+    const g = c.getContext('2d');
+    const ball = (x, y, r, lx, ly) => {
+      const gr = g.createRadialGradient(lx, ly, r * 0.04, x, y, r * 1.05);
+      gr.addColorStop(0, '#fff'); gr.addColorStop(0.35, '#9a9a9a');
+      gr.addColorStop(0.8, '#262626'); gr.addColorStop(1, '#000');
+      g.fillStyle = gr; g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
+    };
+    return {
+      el: c, kind: 'demo', w: () => c.width, h: () => c.height,
+      tick(t) {
+        g.fillStyle = '#000'; g.fillRect(0, 0, 900, 900);
+        const lx = 450 + Math.cos(t * 0.7) * 180, ly = 390 + Math.sin(t * 0.9) * 150;
+        const a = t * 0.8, mx = 450 + Math.cos(a) * 380, my = 450 + Math.sin(a) * 110;
+        const front = Math.sin(a) > 0;
+        if (!front) ball(mx, my, 62, mx - 20, my - 25);
+        ball(450, 450, 290, lx, ly);
+        if (front) ball(mx, my, 62, mx - 20, my - 25);
+      },
+    };
+  }
+
+  // ---------- UI ----------
+  const panel = $('#panel');
+  function showPanel(show) {
+    panel.classList.toggle('hidden', !show);
+    document.body.classList.toggle('clean', !show && !!source);
+  }
+
+  let toastT;
+  function toast(msg) {
+    const t = $('#toast');
+    t.textContent = msg; t.classList.add('show');
+    clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 4000);
+  }
+
+  function setChecked(id, val) { S[id] = val; $('#' + id).checked = val; }
+
+  let relayoutT;
+  function relayoutSoon() { clearTimeout(relayoutT); relayoutT = setTimeout(layout, 120); }
+
+  const ranges = {
+    cell: (v) => `${v}px`,
+    contrast: (v) => (+v).toFixed(2),
+    brightness: (v) => (+v).toFixed(2),
+    blackPoint: (v) => (+v).toFixed(2),
+    shimmer: (v) => (+v).toFixed(2),
+  };
+  for (const [key, fmt] of Object.entries(ranges)) {
+    const el = $('#' + key), out = $('#' + key + 'Out');
+    el.value = S[key]; out.textContent = fmt(el.value);
+    el.addEventListener('input', () => {
+      S[key] = +el.value; out.textContent = fmt(el.value);
+      if (key === 'cell') relayoutSoon();
+    });
+  }
+  for (const key of ['autoLevels', 'invert', 'mirror', 'mouse']) {
+    const el = $('#' + key);
+    el.checked = S[key];
+    el.addEventListener('change', () => { S[key] = el.checked; });
+  }
+  const rampSel = $('#ramp'); rampSel.value = S.ramp;
+  rampSel.addEventListener('change', () => { S.ramp = rampSel.value; buildAtlas(); });
+  const fitSel = $('#fit'); fitSel.value = S.fit;
+  fitSel.addEventListener('change', () => { S.fit = fitSel.value; });
+  const introSel = $('#introSecs'); introSel.value = String(S.introSecs);
+  introSel.addEventListener('change', () => { S.introSecs = +introSel.value; });
+  const tint = $('#tint'); tint.value = S.tint;
+  tint.addEventListener('input', () => { S.tint = tint.value; setTint(); });
+
+  const fileInput = $('#fileInput');
+  fileInput.addEventListener('change', () => { loadFile(fileInput.files[0]); fileInput.value = ''; });
+
+  // Record the canvas straight to a video file (the panel is not in the recording).
+  let rec = null, chunks = [];
+  function toggleRecord() {
+    if (rec) { rec.stop(); return; }
+    if (!window.MediaRecorder) { toast('Recording is not supported in this browser.'); return; }
+    const types = ['video/mp4;codecs=avc1', 'video/webm;codecs=vp9', 'video/webm'];
+    const mimeType = types.find((m) => MediaRecorder.isTypeSupported(m)) || '';
+    const stream = stage.captureStream(60);
+    rec = new MediaRecorder(stream, mimeType ? { mimeType, videoBitsPerSecond: 12e6 } : undefined);
+    chunks = [];
+    rec.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
+    rec.onstop = () => {
+      const type = rec.mimeType || 'video/webm';
+      download(new Blob(chunks, { type }), `ascii-portrait.${type.includes('mp4') ? 'mp4' : 'webm'}`);
+      rec = null;
+      $('#recBtn').textContent = 'Record'; $('#recBtn').classList.remove('on');
+      $('#recdot').classList.remove('on');
+    };
+    rec.start(250);
+    $('#recBtn').textContent = 'Stop'; $('#recBtn').classList.add('on');
+    $('#recdot').classList.add('on');
+  }
+
+  function download(blob, name) {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob); a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  }
+
+  function savePng() { stage.toBlob((b) => b && download(b, 'ascii-portrait.png')); }
+
+  function fullscreen() {
+    if (document.fullscreenElement) document.exitFullscreen();
+    else document.documentElement.requestFullscreen?.();
+  }
+
+  const actions = {
+    webcam: startWebcam,
+    file: () => fileInput.click(),
+    demo: () => { setChecked('mirror', false); setSource(makeDemo()); },
+    intro: () => { if (source) replayIntro(); },
+    record: toggleRecord,
+    png: savePng,
+    hide: () => { showPanel(false); toast('Press H to bring the panel back.'); },
+  };
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-act]');
+    if (b) { actions[b.dataset.act](); b.blur(); }
+  });
+
+  window.addEventListener('keydown', (e) => {
+    const tag = e.target.tagName;
+    if (tag === 'INPUT' || tag === 'SELECT') return;
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    switch (e.code) {
+      case 'Space': e.preventDefault(); actions.intro(); break;
+      case 'KeyH': showPanel(panel.classList.contains('hidden')); break;
+      case 'KeyR': toggleRecord(); break;
+      case 'KeyS': savePng(); break;
+      case 'KeyF': fullscreen(); break;
+    }
+  });
+
+  stage.addEventListener('pointermove', (e) => { mouse.x = e.clientX; mouse.y = e.clientY; mouse.active = true; });
+  stage.addEventListener('pointerleave', () => { mouse.active = false; });
+  stage.addEventListener('pointerdown', (e) => {
+    if (source?.kind === 'video' && source.el.paused) source.el.play();
+    burst(e.clientX, e.clientY);
+  });
+
+  window.addEventListener('dragover', (e) => e.preventDefault());
+  window.addEventListener('drop', (e) => { e.preventDefault(); loadFile(e.dataTransfer.files[0]); });
+  window.addEventListener('resize', relayoutSoon);
+
+  layout();
+  setTint();
+  if (new URLSearchParams(location.search).has('demo')) actions.demo();
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
